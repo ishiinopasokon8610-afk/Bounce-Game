@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ギャルも納得！超シンプルブロック崩し✨</title>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #fce4ec; /* ギャルみのあるピンク系背景 */
+            color: #333;
+        }
+        .game-container {
+            text-align: center;
+            background: white;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+        h1 {
+            margin-top: 0;
+            font-size: 24px;
+            color: #e91e63;
+        }
+        canvas {
+            background-color: #222;
+            border: 4px solid #e91e63;
+            border-radius: 8px;
+            box-shadow: 0 0 15px rgba(233, 30, 99, 0.4);
+            display: block;
+            margin: 0 auto;
+        }
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 10px;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            background-color: #e91e63;
+            color: white;
+            border: none;
+            border-radius: 25px;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+        button:hover {
+            background-color: #c2185b;
+            transform: scale(1.05);
+        }
+        button:active {
+            transform: scale(0.95);
+        }
+        .score-container {
+            font-size: 20px;
+            font-weight: bold;
+            color: #333;
+        }
+        #message {
+            margin-top: 10px;
+            font-weight: bold;
+            color: #e91e63;
+            height: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>✨超シンプル ブロック崩し✨</h1>
+        <canvas id="gameCanvas" width="600" height="400"></canvas>
+        <div class="controls">
+            <button id="startButton">ゲームスタート！</button>
+            <div class="score-container">スコア: <span id="score">0</span></div>
+        </div>
+        <div id="message">ボタンを押してね！</div>
+    </div>
+
+    <script>
+        // --- ゲームの各要素をクラスで定義 ---
+
+        // パドル（自機）クラス
+        class Paddle {
+            constructor(canvas) {
+                this.canvas = canvas;
+                this.width = 100;
+                this.height = 12;
+                this.x = (canvas.width - this.width) / 2;
+                this.y = canvas.height - this.height - 10;
+                this.color = '#00e5ff';
+                this.speed = 7;
+                this.isMovingLeft = false;
+                this.isMovingRight = false;
+            }
+
+            draw(ctx) {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.roundRect(this.x, this.y, this.width, this.height, 6);
+                ctx.fill();
+            }
+
+            update() {
+                if (this.isMovingLeft && this.x > 0) {
+                    this.x -= this.speed;
+                }
+                if (this.isMovingRight && this.x < this.canvas.width - this.width) {
+                    this.x += this.speed;
+                }
+            }
+        }
+
+        // ボールクラス
+        class Ball {
+            constructor(canvas, paddle) {
+                this.canvas = canvas;
+                this.paddle = paddle;
+                this.radius = 8;
+                this.reset();
+                this.color = '#ffff00';
+            }
+
+            reset() {
+                this.x = this.canvas.width / 2;
+                this.y = this.canvas.height - 40;
+                // ちょいランダムな角度でスタート
+                const angle = (Math.random() * Math.PI / 2) - (Math.PI / 4); 
+                const speed = 5;
+                this.dx = speed * Math.sin(angle);
+                this.dy = -speed * Math.cos(angle);
+            }
+
+            draw(ctx) {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            update() {
+                this.x += this.dx;
+                this.y += this.dy;
+
+                // 壁との当たり判定（左右）
+                if (this.x + this.dx > this.canvas.width - this.radius || this.x + this.dx < this.radius) {
+                    this.dx = -this.dx;
+                }
+                // 壁との当たり判定（上）
+                if (this.y + this.dy < this.radius) {
+                    this.dy = -this.dy;
+                }
+                
+                // パドルとの当たり判定
+                if (
+                    this.y + this.dy > this.paddle.y - this.radius && 
+                    this.y + this.dy < this.paddle.y + this.paddle.height &&
+                    this.x > this.paddle.x && 
+                    this.x < this.paddle.x + this.paddle.width
+                ) {
+                    this.dy = -this.dy;
+                    // パドルの当たる位置によって反射角を少し変えるテクニック
+                    let hitPoint = this.x - (this.paddle.x + this.paddle.width / 2);
+                    this.dx = hitPoint * 0.15; 
+                }
+            }
+        }
+
+        // ブロッククラス
+        class Block {
+            constructor(x, y, width, height, color) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.color = color;
+                this.status = 1; // 1: 存在, 0: 壊れた
+            }
+
+            draw(ctx) {
+                if (this.status === 1) {
+                    ctx.fillStyle = this.color;
+                    ctx.beginPath();
+                    ctx.roundRect(this.x, this.y, this.width, this.height, 4);
+                    ctx.fill();
+                    // ちょっとしたハイライト（立体感）
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                    ctx.fillRect(this.x, this.y, this.width, this.height / 3);
+                }
+            }
+        }
+
+        // --- ゲーム全体を統括するメインクラス ---
+        class Game {
+            constructor() {
+                // 初期化
+                this.canvas = document.getElementById('gameCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.isRunning = false;
+                this.score = 0;
+                
+                // UI要素
+                this.scoreElement = document.getElementById('score');
+                this.startButton = document.getElementById('startButton');
+                this.messageElement = document.getElementById('message');
+
+                // ゲームオブジェクトの生成
+                this.paddle = new Paddle(this.canvas);
+                this.ball = new Ball(this.canvas, this.paddle);
+                this.blocks = [];
+                
+                this.initBlocks();
+
+                // イベントリスナーの登録
+                this.startButton.addEventListener('click', () => this.startGame());
+                
+                // キーボード操作
+                document.addEventListener('keydown', (e) => this.keyDownHandler(e));
+                document.addEventListener('keyup', (e) => this.keyUpHandler(e));
+                
+                // マウス・タッチ操作（スマホ対応）
+                this.canvas.addEventListener('mousemove', (e) => this.mouseMoveHandler(e));
+                this.canvas.addEventListener('touchmove', (e) => this.touchMoveHandler(e), {passive: false});
+
+                // 初期画面を描画しておく
+                this.draw();
+            }
+
+            initBlocks() {
+                this.blocks = [];
+                const rowCount = 5;
+                const colCount = 8;
+                const blockWidth = 60;
+                const blockHeight = 20;
+                const padding = 10;
+                const offsetTop = 40;
+                const offsetLeft = (this.canvas.width - (colCount * (blockWidth + padding) - padding)) / 2;
+
+                const colors = ['#ff5252', '#ff4081', '#e040fb', '#7c4dff', '#536dfe'];
+
+                for (let c = 0; c < colCount; c++) {
+                    this.blocks[c] = [];
+                    for (let r = 0; r < rowCount; r++) {
+                        let blockX = (c * (blockWidth + padding)) + offsetLeft;
+                        let blockY = (r * (blockHeight + padding)) + offsetTop;
+                        this.blocks[c][r] = new Block(blockX, blockY, blockWidth, blockHeight, colors[r]);
+                    }
+                }
+            }
+
+            keyDownHandler(e) {
+                if (e.key === "Right" || e.key === "ArrowRight") {
+                    this.paddle.isMovingRight = true;
+                } else if (e.key === "Left" || e.key === "ArrowLeft") {
+                    this.paddle.isMovingLeft = true;
+                }
+            }
+
+            keyUpHandler(e) {
+                if (e.key === "Right" || e.key === "ArrowRight") {
+                    this.paddle.isMovingRight = false;
+                } else if (e.key === "Left" || e.key === "ArrowLeft") {
+                    this.paddle.isMovingLeft = false;
+                }
+            }
+
+            mouseMoveHandler(e) {
+                let relativeX = e.clientX - this.canvas.getBoundingClientRect().left;
+                if (relativeX > 0 && relativeX < this.canvas.width) {
+                    this.paddle.x = relativeX - this.paddle.width / 2;
+                }
+            }
+
+            touchMoveHandler(e) {
+                e.preventDefault(); // スクロール防止
+                let relativeX = e.touches[0].clientX - this.canvas.getBoundingClientRect().left;
+                if (relativeX > 0 && relativeX < this.canvas.width) {
+                    this.paddle.x = relativeX - this.paddle.width / 2;
+                }
+            }
+
+            collisionDetection() {
+                for (let c = 0; c < this.blocks.length; c++) {
+                    for (let r = 0; r < this.blocks[c].length; r++) {
+                        let b = this.blocks[c][r];
+                        if (b.status === 1) {
+                            // ボールがブロックに当たったかどうかの判定
+                            if (this.ball.x > b.x && this.ball.x < b.x + b.width && 
+                                this.ball.y > b.y && this.ball.y < b.y + b.height) {
+                                this.ball.dy = -this.ball.dy;
+                                b.status = 0; // ブロックを壊す
+                                this.score += 10;
+                                this.scoreElement.textContent = this.score;
+
+                                // クリア判定
+                                let isClear = true;
+                                for(let i=0; i<this.blocks.length; i++){
+                                    for(let j=0; j<this.blocks[i].length; j++){
+                                        if(this.blocks[i][j].status === 1) isClear = false;
+                                    }
+                                }
+                                if(isClear) {
+                                    this.gameClear();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            startGame() {
+                if (this.isRunning) return; // 実行中は二重起動防止
+                
+                this.isRunning = true;
+                this.score = 0;
+                this.scoreElement.textContent = this.score;
+                this.startButton.textContent = "リスタート";
+                this.messageElement.textContent = "ゲーム中...！🔥";
+                
+                this.initBlocks();
+                this.ball.reset();
+                this.paddle.x = (this.canvas.width - this.paddle.width) / 2;
+
+                // ゲームループ開始
+                this.update();
+            }
+
+            gameOver() {
+                this.isRunning = false;
+                this.messageElement.textContent = "ゲームオーバー！😭 もう一回やろ！";
+                this.startButton.textContent = "もう一回プレイ";
+            }
+
+            gameClear() {
+                this.isRunning = false;
+                this.messageElement.textContent = "マジ神！✨ ゲームクリア！🎉";
+                this.startButton.textContent = "もう一回プレイ";
+            }
+
+            draw() {
+                // キャンバスをクリア
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                // 各要素を描画
+                this.paddle.draw(this.ctx);
+                this.ball.draw(this.ctx);
+                
+                for (let c = 0; c < this.blocks.length; c++) {
+                    for (let r = 0; r < this.blocks[c].length; r++) {
+                        this.blocks[c][r].draw(this.ctx);
+                    }
+                }
+            }
+
+            update() {
+                if (!this.isRunning) {
+                    this.draw(); // 停止時も描画はしておく
+                    return;
+                }
+
+                // 状態の更新
+                this.paddle.update();
+                this.ball.update();
+                this.collisionDetection();
+
+                // ゲームオーバー判定（ボールが下まで落ちた）
+                if (this.ball.y + this.ball.dy > this.canvas.height - this.ball.radius) {
+                    this.gameOver();
+                    return;
+                }
+
+                this.draw();
+
+                // 次のフレームをリクエスト
+                requestAnimationFrame(() => this.update());
+            }
+        }
+
+        // DOMが読み込まれたらゲームを初期化
+        document.addEventListener('DOMContentLoaded', () => {
+            const game = new Game();
+        });
+    </script>
+</body>
+</html>
